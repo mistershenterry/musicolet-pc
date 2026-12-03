@@ -149,6 +149,10 @@ class DiscordPresence {
         this.uploader.get(np.coverFile, np.uploadHost).then(() => stillCurrent() && this.refresh());
       } else {
         cover = cached; // null = upload failed recently: fall through to the online search
+        // Keep showing it while it's opened again in the background; switch if it had stopped loading.
+        if (cached && this.uploader.isDue(np.coverFile)) {
+          this.uploader.get(np.coverFile, np.uploadHost).then((url) => url !== cached && stillCurrent() && this.refresh());
+        }
       }
     }
     if (!cover && !waiting && np && !np.idle && np.lookupCovers && this.covers) {

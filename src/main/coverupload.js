@@ -6,6 +6,9 @@
 //   - uguu.se - deletes files after 3 hours.
 //   - Litterbox (litterbox.catbox.moe) - deletes files after 72 hours.
 // A host that fails (or blocks uploads with HTTP 403) is followed by the other one.
+// Every new link is opened once before it's used: uguu.se spreads files over several servers and some of them can be
+// broken (the upload works, but the link doesn't load, and Discord then shows a "?" instead of the cover). Such a link
+// is thrown away and the cover is uploaded again. Links being reused are checked again every 15 minutes.
 const { nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -29,7 +32,7 @@ const HOSTS = [
   {
     name: 'uguu',
     reuseMs: 2.5 * 3600 * 1000, // files live 3 h
-    attemptDelaysMs: [0, 3000],
+    attemptDelaysMs: [0, 500, 1000, 2000, 3000], // each upload may land on another of its servers
     async upload(jpeg, signal) {
       const form = new FormData();
       form.append('files[]', new Blob([jpeg], { type: 'image/jpeg' }), 'cover.jpg');
@@ -51,6 +54,24 @@ const UPLOAD_TIMEOUT_MS = 45000; // uploads normally take 1-15 s but can take lo
 const FAIL_RETRY_MS = 60 * 1000; // after every host failed, try again a minute later
 const BLOCKED_PAUSE_MS = 30 * 60 * 1000; // a host that answered 403 is skipped for 30 minutes
 const MAX_SIZE = 512; // Discord shows covers small; this keeps uploads quick
+const CHECK_TIMEOUT_MS = 10000;
+const RECHECK_MS = 15 * 60 * 1000; // links being reused are opened again this often
+
+// Does the link really load (the way Discord will fetch it)? A couple of tries, as a brand-new file can lag a moment.
+async function loads(url) {
+  for (const delay of [0, 2000]) {
+    if (delay) await new Promise((r) => setTimeout(r, delay));
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) });
+      const type = res.headers.get('content-type') || '';
+      await res.body?.cancel().catch(() => {});
+      if (res.ok && type.startsWith('image/')) return true;
+    } catch {
+      // unreachable (e.g. a broken server): try again / give up below
+    }
+  }
+  return false;
+}
 
 function hostError(host, status, body) {
   const title = /<title>(.*?)<\/title>/i.exec(body)?.[1];
@@ -96,17 +117,32 @@ class CoverUploader {
     return Date.now() - hit.at < this.reuseMs(hit) ? hit.url : undefined;
   }
 
+  // A link in use that's due to be opened again (get() does that, and uploads anew if it stopped loading).
+  isDue(name) {
+    const { key } = this.key(name);
+    const hit = key && this.cache[key];
+    return !!hit?.url && Date.now() - (hit.checkedAt || hit.at) >= RECHECK_MS;
+  }
+
   // primary: name of the host to try first ('uguu' or 'litterbox').
   async get(name, primary) {
     const cached = this.peek(name);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined && !this.isDue(name)) return cached;
     const { file, key } = this.key(name);
     if (this.pending.has(key)) return this.pending.get(key);
-    const job = this.uploadAnywhere(file, primary)
-      .then(({ url, host }) => {
-        this.cache[key] = { url, host, at: Date.now() };
-        return url;
-      })
+    const old = this.cache[key];
+    const job = (async () => {
+      if (old?.url && Date.now() - old.at < this.reuseMs(old)) {
+        if (await loads(old.url)) {
+          old.checkedAt = Date.now();
+          return old.url;
+        }
+        if (process.env.MUSICOLET_PC_DEBUG) console.log('[cover link stopped loading]', old.url);
+      }
+      const { url, host } = await this.uploadAnywhere(file, primary);
+      this.cache[key] = { url, host, at: Date.now() };
+      return url;
+    })()
       .catch((err) => {
         const error = [err?.message, err?.cause?.message].filter(Boolean).join(': ');
         if (process.env.MUSICOLET_PC_DEBUG) console.log('[cover upload failed]', error);
@@ -137,6 +173,7 @@ class CoverUploader {
         try {
           const url = await host.upload(jpeg, AbortSignal.timeout(UPLOAD_TIMEOUT_MS));
           if (process.env.MUSICOLET_PC_DEBUG) console.log(`[cover uploaded to ${host.name}]`, url);
+          if (!(await loads(url))) throw new Error(`${host.name} gave a link that doesn't load (${new URL(url).host})`);
           return { url, host: host.name };
         } catch (err) {
           errors.push([err?.message, err?.cause?.code || err?.cause?.message].filter(Boolean).join(': '));
