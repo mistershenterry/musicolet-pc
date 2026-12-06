@@ -275,4 +275,4 @@ Musicolet PC is licensed under the [GNU Lesser General Public License v3.0](LICE
 
 ## Song removal
 
-If you see your song on the Song Library and would like it removed, please contact me civilly and I'll do it without hassle. mistershenterry@gmail.com
+If you see your song on the Song Library and would like it removed, please contact me civilly and I'll do it without hassle. Otherwise, contact me if you want your music on the Song Library. mistershenterry@gmail.com
