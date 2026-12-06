@@ -1653,6 +1653,14 @@ kbd {
   gap: 16px;
   padding: 16px 8px 8px;
 }
+.lib-removal {
+  text-align: center;
+  padding: 20px 16px 12px;
+  user-select: text;
+}
+.lib-removal a {
+  color: var(--accent);
+}
 .lib-row,
 .dl-row {
   display: flex;

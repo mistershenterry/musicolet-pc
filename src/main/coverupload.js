@@ -2,10 +2,12 @@
 // Discord can only show images that are online. Each cover is uploaded once and its link reused until
 // shortly before the host deletes it.
 //
-// Hosts (the user picks the primary in Settings, default uguu.se; the other one is the backup):
+// Hosts (the user picks the primary in Settings, default uguu.se; the others are backups, in this order):
 //   - uguu.se - deletes files after 3 hours.
 //   - Litterbox (litterbox.catbox.moe) - deletes files after 72 hours.
-// A host that fails (or blocks uploads with HTTP 403) is followed by the other one.
+//   - pomf.lain.la - a community host running the same software as uguu.se.
+//   - catbox.moe - keeps files permanently (the link is still only reused for a while, like the others).
+// A host that fails (blocks uploads with HTTP 403/429, or can't be reached at all) is followed by the next one.
 // Every new link is opened once before it's used: uguu.se spreads files over several servers and some of them can be
 // broken (the upload works, but the link doesn't load, and Discord then shows a "?" instead of the cover). Such a link
 // is thrown away and the cover is uploaded again. Links being reused are checked again every 15 minutes.
@@ -23,7 +25,7 @@ const HOSTS = [
       form.append('reqtype', 'fileupload');
       form.append('time', '72h');
       form.append('fileToUpload', new Blob([jpeg], { type: 'image/jpeg' }), 'cover.jpg');
-      const res = await fetch('https://litterbox.catbox.moe/resources/internals/api.php', { method: 'POST', body: form, signal });
+      const res = await fetch('https://litterbox.catbox.moe/resources/internals/api.php', { method: 'POST', body: form, headers: HEADERS, signal });
       const text = (await res.text()).trim();
       if (!res.ok || !/^https:\/\/litter\.catbox\.moe\/[\w.-]+$/.test(text)) throw hostError('Litterbox', res.status, text);
       return text;
@@ -36,7 +38,7 @@ const HOSTS = [
     async upload(jpeg, signal) {
       const form = new FormData();
       form.append('files[]', new Blob([jpeg], { type: 'image/jpeg' }), 'cover.jpg');
-      const res = await fetch('https://uguu.se/upload', { method: 'POST', body: form, signal });
+      const res = await fetch('https://uguu.se/upload', { method: 'POST', body: form, headers: HEADERS, signal });
       const text = await res.text();
       let url = null;
       try {
@@ -48,11 +50,46 @@ const HOSTS = [
       return url;
     },
   },
+  {
+    name: 'pomf',
+    reuseMs: 20 * 3600 * 1000,
+    attemptDelaysMs: [0, 2000],
+    async upload(jpeg, signal) {
+      const form = new FormData();
+      form.append('files[]', new Blob([jpeg], { type: 'image/jpeg' }), 'cover.jpg');
+      const res = await fetch('https://pomf.lain.la/upload.php', { method: 'POST', body: form, headers: HEADERS, signal });
+      const text = await res.text();
+      let url = null;
+      try {
+        url = JSON.parse(text)?.files?.[0]?.url;
+      } catch {
+        // not JSON: an error page
+      }
+      if (!res.ok || !/^https:\/\/[\w.-]*lain\.la\/[\w./-]+$/.test(url || '')) throw hostError('pomf.lain.la', res.status, text);
+      return url;
+    },
+  },
+  {
+    name: 'catbox',
+    reuseMs: 20 * 3600 * 1000,
+    attemptDelaysMs: [0, 3000],
+    async upload(jpeg, signal) {
+      const form = new FormData();
+      form.append('reqtype', 'fileupload');
+      form.append('fileToUpload', new Blob([jpeg], { type: 'image/jpeg' }), 'cover.jpg');
+      const res = await fetch('https://catbox.moe/user/api.php', { method: 'POST', body: form, headers: HEADERS, signal });
+      const text = (await res.text()).trim();
+      if (!res.ok || !/^https:\/\/files\.catbox\.moe\/[\w.-]+$/.test(text)) throw hostError('catbox.moe', res.status, text);
+      return text;
+    },
+  },
 ];
 
+// Some hosts (pomf.lain.la) drop requests that carry Node's default user agent.
+const HEADERS = { 'user-agent': 'MusicoletPC' };
 const UPLOAD_TIMEOUT_MS = 45000; // uploads normally take 1-15 s but can take longer
 const FAIL_RETRY_MS = 60 * 1000; // after every host failed, try again a minute later
-const BLOCKED_PAUSE_MS = 30 * 60 * 1000; // a host that answered 403 is skipped for 30 minutes
+const BLOCKED_PAUSE_MS = 30 * 60 * 1000; // a host that answered 403/429 is skipped for 30 minutes
 const MAX_SIZE = 512; // Discord shows covers small; this keeps uploads quick
 const CHECK_TIMEOUT_MS = 10000;
 const RECHECK_MS = 15 * 60 * 1000; // links being reused are opened again this often
@@ -62,7 +99,7 @@ async function loads(url) {
   for (const delay of [0, 2000]) {
     if (delay) await new Promise((r) => setTimeout(r, delay));
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) });
+      const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) });
       const type = res.headers.get('content-type') || '';
       await res.body?.cancel().catch(() => {});
       if (res.ok && type.startsWith('image/')) return true;
@@ -124,7 +161,7 @@ class CoverUploader {
     return !!hit?.url && Date.now() - (hit.checkedAt || hit.at) >= RECHECK_MS;
   }
 
-  // primary: name of the host to try first ('uguu' or 'litterbox').
+  // primary: name of the host to try first ('uguu', 'litterbox', 'pomf' or 'catbox'); the rest follow in HOSTS order.
   async get(name, primary) {
     const cached = this.peek(name);
     if (cached !== undefined && !this.isDue(name)) return cached;
@@ -177,8 +214,10 @@ class CoverUploader {
           return { url, host: host.name };
         } catch (err) {
           errors.push([err?.message, err?.cause?.code || err?.cause?.message].filter(Boolean).join(': '));
-          if (err.status === 403) {
-            // Blocked (usually a rate limit): asking again only prolongs it, so use the next host for a while.
+          // No answer at all (the host is down or blocks this connection): asking again won't help, use the next one.
+          if (err.name === 'TypeError' && err.message === 'fetch failed') break;
+          if (err.status === 403 || err.status === 429) {
+            // Blocked or rate limited: asking again only prolongs it, so use the next host for a while.
             this.blockedUntil[host.name] = Date.now() + BLOCKED_PAUSE_MS;
             break;
           }

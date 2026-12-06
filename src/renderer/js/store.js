@@ -35,7 +35,7 @@ function defaultState() {
       folderMode: 'tree', // tree | flat
       lyricsSize: 18,
       eq: { enabled: false, preset: 'Flat', gains: EQ_BANDS.map(() => 0), preamp: 0 },
-      // uploadHost: the image host tried first for covers ('uguu' or 'litterbox'); the other one is the backup.
+      // uploadHost: the image host tried first for covers ('uguu', 'litterbox', 'pomf' or 'catbox'); the others are backups.
       discord: { enabled: false, showPaused: true, covers: true, uploadCovers: true, uploadHost: 'uguu' },
       sorts: {},
     },

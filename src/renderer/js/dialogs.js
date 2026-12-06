@@ -853,6 +853,8 @@ const Dialogs = {
     const uploadHost = h('select', { class: 'input' },
       h('option', { value: 'uguu', text: 'uguu.se (kept 3 hours)' }),
       h('option', { value: 'litterbox', text: 'Litterbox (kept 3 days)' }),
+      h('option', { value: 'pomf', text: 'pomf.lain.la' }),
+      h('option', { value: 'catbox', text: 'catbox.moe (kept permanently)' }),
     );
     uploadHost.value = d.uploadHost || 'uguu';
     uploadHost.disabled = !d.uploadCovers;

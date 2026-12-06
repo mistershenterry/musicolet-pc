@@ -1031,7 +1031,14 @@ const Views = {
       for (const s of shown.slice(first, first + LIBRARY_PAGE_SIZE)) frag.append(row(s));
       listEl.append(frag);
       if (pages > 1) listEl.append(pager(first, Math.min(first + LIBRARY_PAGE_SIZE, shown.length), shown.length, pages));
+      listEl.append(removalNote());
     };
+
+    // Shown under the songs: how to get a song taken out of the Song Library.
+    const removalNote = () => h('p', { class: 'lib-removal muted small' },
+      "If you see your song on the Song Library and would like it removed, please contact me civilly and I'll do it without hassle. ",
+      h('a', { href: 'mailto:thebaconhelper@gmail.com', target: '_blank', text: 'thebaconhelper@gmail.com' }),
+    );
 
     const goToPage = (page) => {
       v.page = page;

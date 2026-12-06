@@ -135,7 +135,7 @@ class DiscordPresence {
     this.refresh();
   }
 
-  // Cover priority: the song's own cover (uploaded to Litterbox) > online search by artist/album > app icon.
+  // Cover priority: the song's own cover (uploaded to an image host) > online search by artist/album > app icon.
   // The status is shown right away; the picture is added once an upload/lookup finishes.
   refresh() {
     const np = this.np;
