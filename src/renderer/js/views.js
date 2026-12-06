@@ -1037,7 +1037,7 @@ const Views = {
     // Shown under the songs: how to get a song taken out of the Song Library.
     const removalNote = () => h('p', { class: 'lib-removal muted small' },
       "If you see your song on the Song Library and would like it removed, please contact me civilly and I'll do it without hassle. ",
-      h('a', { href: 'mailto:thebaconhelper@gmail.com', target: '_blank', text: 'thebaconhelper@gmail.com' }),
+      h('a', { href: 'mailto:mistershenterry@gmail.com', target: '_blank', text: 'mistershenterry@gmail.com' }),
     );
 
     const goToPage = (page) => {
