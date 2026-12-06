@@ -273,6 +273,6 @@ Delroy Prithvi (MIT; notice in `src/renderer/css/styles.css`).
 Musicolet PC is licensed under the [GNU Lesser General Public License v3.0](LICENSE) (LGPL-3.0). It builds on the
 [GNU General Public License v3.0](COPYING), included as well.
 
-## Song removal
+## Song removal and requests
 
 If you see your song on the Song Library and would like it removed, please contact me civilly and I'll do it without hassle. Otherwise, contact me if you want your music on the Song Library. mistershenterry@gmail.com
